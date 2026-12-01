@@ -1,5 +1,6 @@
-import { useRef, useState, useEffect } from 'react';
+import { useRef } from 'react';
 import type { LetterData } from '../types';
+import { sounds } from '../utils/audio';
 
 interface LetterWorkspaceProps {
   letterData: LetterData;
@@ -21,45 +22,53 @@ export default function LetterWorkspace({
   activeHoveredStrokeId,
 }: LetterWorkspaceProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const [justCompletedId, setJustCompletedId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (justCompletedId) {
-      const timer = setTimeout(() => setJustCompletedId(null), 500);
-      return () => clearTimeout(timer);
-    }
-  }, [justCompletedId]);
 
   const isAllComplete = letterData.strokes.every(s => completedStrokes.has(s.id));
   const isLower = letterData.caseType === 'lowercase';
   const displayChar = isLower ? letterData.character.toLowerCase() : letterData.character.toUpperCase();
 
   return (
-    <div className="bg-white border border-indigo-100/80 shadow-sm flex flex-col items-center justify-between h-full w-full p-4 sm:p-5 relative rounded-lg select-none">
+    <div className="bg-white border border-gray-200 shadow-xs flex flex-col items-center justify-between h-full w-full p-3 sm:p-5 relative rounded-xl select-none">
       {/* Top Header Label */}
-      <div className="w-full flex items-center justify-between border-b border-gray-100 pb-2 mb-2">
-        <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
+      <div className="w-full flex items-center justify-between gap-2 border-b border-gray-100 pb-2.5 mb-2">
+        <span className="text-[11px] sm:text-xs font-bold text-gray-400 uppercase tracking-wider">
           Letter Stroke Guide
         </span>
-        <div className="bg-[#ede9fe] px-4 py-1 flex items-center gap-2 border border-purple-200 rounded-md">
-          <span className="text-[#1e1b4b] text-xs font-semibold">Letter:</span>
-          <span className="text-[#6d28d9] text-base font-extrabold">{displayChar}</span>
+        <div className="flex items-center gap-2">
+          <div className="bg-[#ede9fe] px-3 sm:px-3.5 py-1 flex items-center gap-1.5 border border-purple-200 rounded-md">
+            <span className="text-[#1e1b4b] text-xs font-semibold">
+              {isLower ? 'Small' : 'Capital'}:
+            </span>
+            <span className="text-[#6d28d9] text-sm sm:text-base font-extrabold leading-none">
+              {displayChar}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => sounds.speakAlphabetWithCase(displayChar, letterData.caseType)}
+            title={`Hear "${isLower ? 'small' : 'capital'} ${displayChar}"`}
+            className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-600 border border-indigo-200 transition-colors cursor-pointer"
+          >
+            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14" />
+            </svg>
+          </button>
         </div>
       </div>
 
       {/* SVG Container - Stroke Track & Hollow Line Shape matching Stroke Order Reference */}
-      <div className="relative flex-1 min-h-0 w-full flex items-center justify-center p-2">
+      <div className="relative flex-1 min-h-0 w-full flex items-center justify-center p-1 sm:p-2">
         <svg
           ref={svgRef}
           viewBox={letterData.viewBox || '0 0 200 200'}
-          className="max-h-[50vh] max-w-[50vh] aspect-square w-full h-full"
+          className="w-full h-full max-w-[230px] max-h-[230px] sm:max-w-[300px] sm:max-h-[300px] lg:max-h-[48vh] lg:max-w-[48vh] aspect-square"
           id="letter-workspace-svg"
           style={{ touchAction: 'none' }}
         >
           {/* RENDER EACH STROKE AS A HOLLOW TRACK / LINE SHAPE */}
           {letterData.strokes.map((stroke, idx) => {
             const isCompleted = completedStrokes.has(stroke.id);
-            const isJustFinished = justCompletedId === stroke.id;
             const isHovered = activeHoveredStrokeId === stroke.id;
             const strokeNum = stroke.strokeNumber || (idx + 1);
             const stepStyle = stepColors[strokeNum] || stepColors[1];
@@ -129,7 +138,6 @@ export default function LetterWorkspace({
                     strokeWidth={isDot ? '3' : '20'}
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    className={isJustFinished ? 'animate-bounce-in' : ''}
                   />
                 )}
 
@@ -163,21 +171,21 @@ export default function LetterWorkspace({
 
         {/* Completion Celebration Overlay */}
         {isAllComplete && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/80 pointer-events-none rounded-lg animate-bounce-in">
-            <span className="text-6xl mb-2">🎉</span>
-            <span className="text-xl font-black text-emerald-600 bg-white px-5 py-1.5 border-2 border-emerald-300 rounded-md shadow-md">
-              Letter {displayChar} Completed!
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/85 pointer-events-none rounded-lg animate-bounce-in">
+            <span className="text-5xl mb-2">🎉</span>
+            <span className="text-base sm:text-xl font-black text-emerald-600 bg-white px-4 sm:px-5 py-1.5 border border-emerald-300 rounded-lg shadow-sm">
+              {isLower ? `Small "${displayChar}"` : `Capital "${displayChar}"`} Completed!
             </span>
           </div>
         )}
       </div>
 
       {/* Footer hint */}
-      <div className="w-full text-center text-xs text-gray-500 font-medium border-t border-gray-100 pt-2">
+      <div className="w-full text-center text-[11px] sm:text-xs text-gray-500 font-medium border-t border-gray-100 pt-2 mt-1">
         {isAllComplete ? (
           <span className="text-emerald-600 font-bold">Awesome work! Ready for the next letter.</span>
         ) : (
-          <span>Drag the patterns from the right and drop them onto the letter tracks</span>
+          <span>Drag each pattern piece onto its matching stroke track</span>
         )}
       </div>
     </div>

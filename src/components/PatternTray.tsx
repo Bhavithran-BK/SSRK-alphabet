@@ -21,22 +21,24 @@ export default function PatternTray({
   onStartDrag,
 }: PatternTrayProps) {
   return (
-    <div className="bg-white border border-indigo-100/80 shadow-sm flex flex-col h-full w-full p-4 rounded-lg select-none">
+    <div className="bg-white border border-gray-200 shadow-xs flex flex-col h-full w-full p-3.5 sm:p-4 rounded-xl select-none">
       {/* Header */}
-      <div className="flex items-center justify-between pb-2 mb-3 border-b border-gray-100">
-        <div className="flex items-center gap-2">
-          <span className="text-lg">🧩</span>
-          <h2 className="text-sm font-bold text-[#1e1b4b] uppercase tracking-wider">
+      <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-gray-100 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <svg className="w-4 h-4 text-indigo-600 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M20.5 11H19V7c0-1.1-.9-2-2-2h-4V3.5a2.5 2.5 0 00-5 0V5H4c-1.1 0-1.99.9-1.99 2v3.8H3.5c1.49 0 2.7 1.21 2.7 2.7s-1.21 2.7-2.7 2.7H2V20c0 1.1.9 2 2 2h3.8v-1.5c0-1.49 1.21-2.7 2.7-2.7s2.7 1.21 2.7 2.7V22H17c1.1 0 2-.9 2-2v-4h1.5a2.5 2.5 0 000-5z" />
+          </svg>
+          <h2 className="text-xs sm:text-sm font-bold text-[#1e1b4b] uppercase tracking-wider truncate">
             Available Patterns
           </h2>
         </div>
-        <span className="text-[11px] font-bold text-indigo-600 bg-indigo-50 px-2.5 py-0.5 rounded-md border border-indigo-200">
+        <span className="text-[11px] font-bold text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-md border border-indigo-200 shrink-0 whitespace-nowrap">
           Drag to Match
         </span>
       </div>
 
-      {/* Pattern Cards List - Smooth rounded corners */}
-      <div className="flex flex-col gap-3 flex-1 overflow-y-auto pr-1">
+      {/* Pattern Cards List: Grid on mobile/tablet so cards sit cleanly below workspace, vertical stack on desktop */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-col gap-2.5 sm:gap-3 flex-1 lg:overflow-y-auto lg:pr-0.5">
         {strokes.map((stroke, index) => {
           const isDone = completedStrokes.has(stroke.id);
           const strokeNum = stroke.strokeNumber || (index + 1);
@@ -47,22 +49,24 @@ export default function PatternTray({
           return (
             <div
               key={stroke.id}
+              style={{ touchAction: isDone ? 'auto' : 'none' }}
               className={`
-                relative bg-white border transition-all p-3 flex flex-col items-center justify-center rounded-lg
+                relative bg-white border transition-all p-2.5 sm:p-3.5 flex flex-col items-center justify-center rounded-lg
                 ${isDone
-                  ? 'border-emerald-300 bg-emerald-50/50 opacity-60 cursor-default shadow-xs'
-                  : 'border-purple-200 hover:border-indigo-600 hover:shadow-md cursor-grab active:cursor-grabbing bg-white shadow-xs hover:scale-[1.01]'
+                  ? 'border-emerald-300 bg-emerald-50/60 opacity-65 cursor-default'
+                  : 'border-purple-200 hover:border-indigo-500 hover:shadow-md cursor-grab active:cursor-grabbing bg-white shadow-xs'
                 }
               `}
               onPointerDown={(e) => {
                 if (!isDone) {
+                  e.preventDefault();
                   onStartDrag(stroke, e);
                 }
               }}
             >
               {/* Stroke Order Number Badge */}
               <div
-                className="absolute top-2.5 left-2.5 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shadow-xs"
+                className="absolute top-2 left-2 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shadow-xs"
                 style={{ backgroundColor: stepStyle.bg, color: stepStyle.text }}
                 title={`Stroke ${strokeNum}`}
               >
@@ -71,17 +75,17 @@ export default function PatternTray({
 
               {/* Status Badge */}
               {isDone ? (
-                <span className="absolute top-2.5 right-2.5 text-emerald-700 font-bold text-[11px] bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-300">
+                <span className="absolute top-2 right-2 text-emerald-700 font-bold text-[10px] sm:text-[11px] bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-300">
                   ✓ Placed
                 </span>
               ) : (
-                <span className="absolute top-2.5 right-2.5 text-[10px] font-bold text-gray-400 bg-gray-50 px-2 py-0.5 rounded-full border border-gray-200">
+                <span className="absolute top-2 right-2 text-[10px] font-bold text-gray-500 bg-gray-50 px-2 py-0.5 rounded-full border border-gray-200">
                   Drag
                 </span>
               )}
 
               {/* SVG Pattern Shape - Aligned to this specific stroke */}
-              <div className="w-20 h-14 flex items-center justify-center my-1 pointer-events-none">
+              <div className="w-16 h-12 sm:w-20 sm:h-14 flex items-center justify-center my-1.5 pointer-events-none">
                 <svg
                   viewBox="0 0 60 60"
                   className="w-full h-full"
@@ -97,8 +101,8 @@ export default function PatternTray({
                 </svg>
               </div>
 
-              {/* Pattern Name */}
-              <div className="text-center font-bold text-[#1e1b4b] text-xs sm:text-sm mt-1 flex items-center justify-center gap-1.5">
+              {/* Pattern Name + Hear Icon */}
+              <div className="text-center font-bold text-[#1e1b4b] text-xs sm:text-sm mt-0.5 flex items-center justify-center gap-1.5">
                 <span>{stroke.patternName}</span>
                 <button
                   type="button"
@@ -110,9 +114,12 @@ export default function PatternTray({
                     sounds.speakPattern(stroke.patternName);
                   }}
                   title={`Hear "${stroke.patternName}"`}
-                  className="text-indigo-400 hover:text-indigo-600 transition-colors p-0.5 cursor-pointer text-xs"
+                  className="inline-flex items-center justify-center w-6 h-6 rounded-md text-indigo-500 hover:text-indigo-700 hover:bg-indigo-50 transition-colors cursor-pointer"
                 >
-                  🔊
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.54 8.46a5 5 0 010 7.07" />
+                  </svg>
                 </button>
               </div>
             </div>
@@ -121,7 +128,7 @@ export default function PatternTray({
       </div>
 
       {/* Footer Instructions */}
-      <div className="pt-2 mt-2 border-t border-gray-100 text-[11px] text-gray-500 text-center font-medium">
+      <div className="hidden lg:block pt-2.5 mt-2 border-t border-gray-100 text-[11px] text-gray-500 text-center font-medium shrink-0">
         Drag each pattern onto its matching letter track
       </div>
     </div>

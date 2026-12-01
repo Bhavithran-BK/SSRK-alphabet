@@ -1,8 +1,8 @@
 import { useParams, useNavigate } from 'react-router-dom';
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { AnimatePresence } from 'framer-motion';
-import type { CaseType, LetterData, Stroke } from '../types';
+import type { CaseType, Stroke } from '../types';
 import { markLetterCompleted } from '../utils/progress';
 import { sounds } from '../utils/audio';
 import LetterWorkspace from './LetterWorkspace';
@@ -16,15 +16,36 @@ const allLetters = 'abcdefghijklmnopqrstuvwxyz'.split('');
 
 export default function PracticeWorkspace() {
   const { caseType, letter } = useParams<{ caseType: string; letter: string }>();
-  const navigate = useNavigate();
-  const ct = (caseType as CaseType) || 'lowercase';
+  const ct: CaseType = caseType === 'uppercase' ? 'uppercase' : 'lowercase';
   const currentLetter = (letter || 'a').toLowerCase();
+
+  return (
+    <PracticeWorkspaceContent
+      key={`${ct}-${currentLetter}`}
+      ct={ct}
+      currentLetter={currentLetter}
+    />
+  );
+}
+
+interface PracticeWorkspaceContentProps {
+  ct: CaseType;
+  currentLetter: string;
+}
+
+function PracticeWorkspaceContent({ ct, currentLetter }: PracticeWorkspaceContentProps) {
+  const navigate = useNavigate();
   const isLower = ct === 'lowercase';
 
-  const [completedStrokes, setCompletedStrokes] = useState<Set<string>>(new Set());
+  const letterData = useMemo(() => {
+    const letters = isLower ? lowercaseLetters : uppercaseLetters;
+    return letters.find(l => l.character.toLowerCase() === currentLetter) || null;
+  }, [isLower, currentLetter]);
+
+  const [completedStrokes, setCompletedStrokes] = useState<Set<string>>(() => new Set());
   const [showCompletion, setShowCompletion] = useState(false);
-  const [letterData, setLetterData] = useState<LetterData | null>(null);
   const [activeHoveredStrokeId, setActiveHoveredStrokeId] = useState<string | null>(null);
+  const [isMuted, setIsMuted] = useState<boolean>(() => sounds.getMuted());
 
   // High-performance direct DOM dragging refs (0 lag, 120 FPS GPU accelerated)
   const dragElementRef = useRef<HTMLDivElement | null>(null);
@@ -32,55 +53,73 @@ export default function PracticeWorkspace() {
   const dragLabelRef = useRef<HTMLDivElement | null>(null);
   const draggingStrokeRef = useRef<Stroke | null>(null);
   const hoveredIdRef = useRef<string | null>(null);
+  const completionTimerRef = useRef<number | null>(null);
+  const alphabetTimerRef = useRef<number | null>(null);
 
-  // Load letter data when letter changes
-  useEffect(() => {
-    const letters = isLower ? lowercaseLetters : uppercaseLetters;
-    const found = letters.find(l => l.character.toLowerCase() === currentLetter);
-    setLetterData(found || null);
-    setCompletedStrokes(new Set());
-    setShowCompletion(false);
-    setActiveHoveredStrokeId(null);
-    hoveredIdRef.current = null;
-    draggingStrokeRef.current = null;
-    if (dragElementRef.current) {
-      dragElementRef.current.style.display = 'none';
+  const clearPendingTimers = useCallback(() => {
+    if (completionTimerRef.current !== null) {
+      window.clearTimeout(completionTimerRef.current);
+      completionTimerRef.current = null;
     }
-  }, [currentLetter, ct, isLower]);
+    if (alphabetTimerRef.current !== null) {
+      window.clearTimeout(alphabetTimerRef.current);
+      alphabetTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => clearPendingTimers();
+  }, [clearPendingTimers]);
 
   const letterIndex = allLetters.indexOf(currentLetter);
-  const letterNumber = letterIndex + 1;
+  const letterNumber = letterIndex >= 0 ? letterIndex + 1 : 1;
   const progressPercent = Math.round((letterNumber / 26) * 100);
   const hasPrev = letterIndex > 0;
   const hasNext = letterIndex < 25;
 
+  const toggleMute = () => {
+    const nextMuted = !isMuted;
+    sounds.setMuted(nextMuted);
+    setIsMuted(nextMuted);
+  };
+
   const handleStrokeComplete = useCallback((strokeId: string, patternName?: string) => {
+    if (!letterData || completedStrokes.has(strokeId)) return;
+
     if (patternName) {
       sounds.speakPattern(patternName);
     }
-    setCompletedStrokes(prev => {
-      const next = new Set(prev);
-      next.add(strokeId);
 
-      if (letterData && next.size === letterData.strokes.length) {
-        setTimeout(() => {
-          sounds.playCelebration();
-          markLetterCompleted(ct, currentLetter);
-          setShowCompletion(true);
-        }, 900);
-      }
+    const next = new Set(completedStrokes);
+    next.add(strokeId);
+    setCompletedStrokes(next);
 
-      return next;
-    });
-  }, [letterData, ct, currentLetter]);
+    if (next.size === letterData.strokes.length) {
+      const completedChar = currentLetter;
+      const completedCase = ct;
+      clearPendingTimers();
+
+      completionTimerRef.current = window.setTimeout(() => {
+        sounds.playCelebration();
+        markLetterCompleted(completedCase, completedChar);
+        setShowCompletion(true);
+
+        // Speak "small A" or "capital A" clearly right after the fanfare notes
+        alphabetTimerRef.current = window.setTimeout(() => {
+          sounds.speakAlphabetWithCase(completedChar, completedCase);
+        }, 450);
+      }, 1000);
+    }
+  }, [letterData, completedStrokes, ct, currentLetter, clearPendingTimers]);
 
   const handleReset = useCallback(() => {
+    clearPendingTimers();
     setCompletedStrokes(new Set());
     setShowCompletion(false);
     setActiveHoveredStrokeId(null);
     hoveredIdRef.current = null;
     sounds.playPickup();
-  }, []);
+  }, [clearPendingTimers]);
 
   const goToLetter = useCallback((l: string) => {
     navigate(`/practice/${ct}/${l}`);
@@ -121,8 +160,17 @@ export default function PracticeWorkspace() {
     }
   }, []);
 
-  // Global Pointer Listeners for buttery smooth dragging
+  // Global Pointer Listeners for buttery smooth dragging across mouse and touch
   useEffect(() => {
+    const hideDragPreview = () => {
+      if (dragElementRef.current) {
+        dragElementRef.current.style.display = 'none';
+      }
+      draggingStrokeRef.current = null;
+      hoveredIdRef.current = null;
+      setActiveHoveredStrokeId(null);
+    };
+
     const onPointerMove = (e: PointerEvent) => {
       const activeStroke = draggingStrokeRef.current;
       if (!activeStroke || !dragElementRef.current) return;
@@ -159,12 +207,7 @@ export default function PracticeWorkspace() {
       const activeStroke = draggingStrokeRef.current;
       if (!activeStroke) return;
 
-      if (dragElementRef.current) {
-        dragElementRef.current.style.display = 'none';
-      }
-      draggingStrokeRef.current = null;
-      hoveredIdRef.current = null;
-      setActiveHoveredStrokeId(null);
+      hideDragPreview();
 
       if (!letterData) return;
       const svgCoords = getSvgCoordinates(e.clientX, e.clientY);
@@ -200,26 +243,34 @@ export default function PracticeWorkspace() {
       }
     };
 
+    const onPointerCancel = () => {
+      if (draggingStrokeRef.current) {
+        hideDragPreview();
+      }
+    };
+
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
 
     return () => {
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
     };
   }, [letterData, completedStrokes, handleStrokeComplete]);
 
   const displayChar = isLower ? currentLetter : currentLetter.toUpperCase();
 
   return (
-    <div className="h-screen max-h-screen w-full bg-[#fbfbfe] text-[#1e1b4b] flex flex-col justify-between overflow-hidden select-none">
-      {/* Floating Dragged Preview with rounded corners */}
+    <div className="min-h-screen lg:h-screen lg:max-h-screen w-full bg-[#fbfbfe] text-[#1e1b4b] flex flex-col justify-between lg:overflow-hidden select-none">
+      {/* Floating Dragged Preview */}
       <div
         ref={dragElementRef}
-        className="fixed pointer-events-none z-50 -translate-x-1/2 -translate-y-1/2 bg-white/95 p-3.5 shadow-2xl border-2 border-indigo-600 scale-105 rounded-lg"
+        className="fixed pointer-events-none z-50 -translate-x-1/2 -translate-y-1/2 bg-white/95 p-3 shadow-2xl border-2 border-indigo-600 scale-105 rounded-xl"
         style={{ display: 'none', top: 0, left: 0 }}
       >
-        <div className="w-16 h-16 flex items-center justify-center">
+        <div className="w-14 h-14 sm:w-16 sm:h-16 flex items-center justify-center">
           <svg viewBox="0 0 60 60" className="w-full h-full">
             <path
               ref={dragSvgPathRef}
@@ -238,43 +289,47 @@ export default function PracticeWorkspace() {
         />
       </div>
 
-      {/* TOP HEADER - Spacious Navigation Bar with Medium-Sized Options */}
-      <header className="w-full bg-white/95 backdrop-blur-sm border-b border-gray-200 px-4 sm:px-6 lg:px-8 py-3 shrink-0 shadow-xs">
-        <div className="flex items-center justify-between gap-4">
+      {/* TOP NAVIGATION BAR */}
+      <header className="w-full bg-white border-b border-gray-200 px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 shrink-0 shadow-xs sticky top-0 z-30">
+        <div className="max-w-7xl mx-auto w-full flex items-center justify-between gap-2 sm:gap-4">
           {/* Logo & School Name */}
-          <div className="flex items-center gap-3 cursor-pointer group" onClick={() => navigate('/')}>
+          <div
+            className="flex items-center gap-2 sm:gap-3 cursor-pointer group min-w-0"
+            onClick={() => navigate('/')}
+          >
             <img
               src="/logo.png"
               alt="Sri Sairam Kids Play School"
-              className="w-10 h-10 sm:w-11 sm:h-11 object-contain group-hover:scale-105 transition-transform shrink-0"
+              className="w-9 h-9 sm:w-11 sm:h-11 object-contain group-hover:scale-105 transition-transform shrink-0"
             />
-            <div className="flex flex-col">
-              <span className="text-base sm:text-lg font-black text-[#1e1b4b] leading-tight tracking-tight">
+            <div className="flex flex-col min-w-0">
+              <span className="text-sm sm:text-lg font-black text-[#1e1b4b] leading-tight tracking-tight truncate">
                 Sri Sairam Kids Play School
               </span>
-              <span className="text-[11px] sm:text-xs font-semibold text-indigo-600">
+              <span className="text-[10px] sm:text-xs font-semibold text-indigo-600 truncate">
                 we make your child genius
               </span>
             </div>
           </div>
 
-          {/* Practice Badge in Center */}
-          <div className="hidden md:flex items-center gap-2.5 px-4 py-1.5 bg-[#f5f3ff] border border-purple-200 rounded-lg shadow-xs">
-            <span className="text-sm font-extrabold text-[#1e1b4b]">
+          {/* Center Mode Pill (Desktop) */}
+          <div className="hidden lg:flex items-center gap-2.5 px-4 py-1.5 bg-[#f5f3ff] border border-purple-200 rounded-lg shrink-0">
+            <span className="text-sm font-bold text-[#1e1b4b]">
               {isLower ? 'Small Letters Practice' : 'Capital Letters Practice'}
             </span>
-            <span className="bg-[#ede9fe] text-[#7c3aed] text-xs font-black px-2.5 py-0.5 rounded-md">
+            <span className="bg-[#ede9fe] text-[#7c3aed] text-xs font-extrabold px-2.5 py-0.5 rounded-md">
               {isLower ? 'a – z' : 'A – Z'}
             </span>
           </div>
 
-          {/* Progress & Navigation (Medium Sized Options) */}
-          <div className="flex items-center gap-3 sm:gap-4">
-            <div className="flex flex-col items-end mr-1">
+          {/* Right Action Group */}
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            {/* Desktop Progress */}
+            <div className="hidden xl:flex flex-col items-end mr-2">
               <span className="text-xs font-bold text-gray-500">
                 Letter {letterNumber} of 26 ({progressPercent}%)
               </span>
-              <div className="w-32 sm:w-40 h-3 bg-[#ede9fe] overflow-hidden rounded-full mt-1 border border-purple-100">
+              <div className="w-36 h-2.5 bg-[#ede9fe] overflow-hidden rounded-full mt-1 border border-purple-100">
                 <div
                   className="h-full bg-[#22c55e] transition-all duration-300 rounded-full"
                   style={{ width: `${progressPercent}%` }}
@@ -282,83 +337,147 @@ export default function PracticeWorkspace() {
               </div>
             </div>
 
+            {/* Sound Mute Toggle */}
             <button
+              type="button"
+              onClick={toggleMute}
+              title={isMuted ? 'Unmute Sound' : 'Mute Sound'}
+              aria-label={isMuted ? 'Unmute Sound' : 'Mute Sound'}
+              className={`h-9 sm:h-10 px-2.5 sm:px-3 border rounded-lg text-xs sm:text-sm font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 ${isMuted
+                ? 'bg-gray-100 border-gray-300 text-gray-500'
+                : 'bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100'
+                }`}
+            >
+              {isMuted ? (
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6" />
+                </svg>
+              ) : (
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15.54 8.46a5 5 0 010 7.07" />
+                </svg>
+              )}
+              <span className="hidden md:inline">{isMuted ? 'Muted' : 'Sound'}</span>
+            </button>
+
+            {/* All Letters Button */}
+            <button
+              type="button"
               onClick={() => navigate(`/alphabet/${ct}`)}
-              className="px-4 py-2 sm:px-5 sm:py-2.5 bg-white border border-gray-300 hover:border-indigo-500 hover:bg-indigo-50/50 text-[#1e1b4b] text-sm font-bold transition-all cursor-pointer rounded-lg shadow-xs flex items-center gap-1.5"
+              className="h-9 sm:h-10 px-3 sm:px-4 bg-white border border-gray-300 hover:border-indigo-500 hover:bg-indigo-50/60 text-[#1e1b4b] text-xs sm:text-sm font-bold transition-all cursor-pointer rounded-lg shadow-xs inline-flex items-center gap-1.5 whitespace-nowrap"
             >
-              <span>🔤</span>
-              <span>All Letters</span>
+              <svg className="w-4 h-4 text-indigo-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                <rect x="14" y="14" width="7" height="7" rx="1.5" />
+              </svg>
+              <span className="hidden xs:inline sm:inline">All Letters</span>
+              <span className="sm:hidden">Letters</span>
             </button>
+
+            {/* Home Button */}
             <button
+              type="button"
               onClick={() => navigate('/')}
-              className="px-4 py-2 sm:px-5 sm:py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold transition-all cursor-pointer rounded-lg shadow-sm flex items-center gap-1.5"
+              className="h-9 sm:h-10 px-3 sm:px-4 bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold transition-all cursor-pointer rounded-lg shadow-xs inline-flex items-center gap-1.5 whitespace-nowrap"
             >
-              <span>🏠</span>
-              <span>Home</span>
+              <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5.5v-6h-5v6H4a1 1 0 01-1-1v-9.5z" />
+              </svg>
+              <span className="hidden sm:inline">Home</span>
             </button>
+          </div>
+        </div>
+
+        {/* Sub-bar on Mobile/Tablet (shows active category and letter progress cleanly) */}
+        <div className="flex xl:hidden items-center justify-between gap-3 pt-2 mt-2 border-t border-gray-100 max-w-7xl mx-auto w-full">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold text-[#1e1b4b]">
+              {isLower ? 'Small Letters' : 'Capital Letters'}
+            </span>
+            <span className="bg-[#ede9fe] text-[#7c3aed] text-[11px] font-extrabold px-2 py-0.5 rounded-md">
+              {isLower ? 'a – z' : 'A – Z'}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-bold text-gray-500 whitespace-nowrap">
+              {letterNumber} / 26 ({progressPercent}%)
+            </span>
+            <div className="w-20 sm:w-28 h-2 bg-[#ede9fe] overflow-hidden rounded-full border border-purple-100">
+              <div
+                className="h-full bg-[#22c55e] transition-all duration-300 rounded-full"
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
           </div>
         </div>
       </header>
 
-      {/* MAIN 3-COLUMN LAYOUT: Fits laptop screen */}
-      <main className="flex-1 min-h-0 grid grid-cols-12 gap-3 sm:gap-4 px-4 sm:px-6 lg:px-8 py-2.5 items-stretch">
-        {/* LEFT COLUMN: Mascot & Instructions (col-span-3) */}
-        <div className="col-span-3 flex flex-col justify-between gap-2.5 h-full min-h-0">
+      {/* MAIN CONTENT: Responsive — Vertical flow on mobile/tablet, 3-column fit-to-screen on desktop */}
+      <main className="flex-1 min-h-0 max-w-7xl mx-auto w-full flex flex-col lg:grid lg:grid-cols-12 gap-3 sm:gap-4 px-3 sm:px-6 lg:px-8 py-3 items-stretch">
+        {/* LEFT COLUMN (Desktop Sidebar): Mascot & Instructions */}
+        <aside className="hidden lg:flex lg:col-span-3 flex-col justify-between gap-3 h-full min-h-0">
           {/* Mascot Box */}
-          <div className="flex items-center justify-center p-2 bg-white border-2 border-indigo-100/80 rounded-lg shadow-xs shrink-0">
+          <div className="flex items-center justify-center p-3 bg-white border border-gray-200 rounded-xl shadow-xs shrink-0">
             <img
               src="/mascot.png"
               alt="Mascot"
-              className="h-28 sm:h-32 object-contain select-none pointer-events-none"
+              className="h-28 xl:h-32 object-contain select-none pointer-events-none"
             />
           </div>
 
           {/* Instructions Box */}
-          <div className="bg-[#f5f3ff] p-4 border border-purple-100 flex-1 flex flex-col justify-between rounded-lg shadow-xs overflow-y-auto">
-            <div className="flex items-center gap-2 mb-2 pb-1.5 border-b border-purple-100">
-              <span className="text-sm">🎯</span>
-              <h3 className="font-bold text-[#1e1b4b] text-sm">
-                How to Play
-              </h3>
+          <div className="bg-[#f5f3ff] p-4 border border-purple-100 flex-1 flex flex-col justify-between rounded-xl shadow-xs overflow-y-auto">
+            <div>
+              <div className="flex items-center gap-2 mb-3 pb-2 border-b border-purple-200/70">
+                <span className="w-6 h-6 rounded-md bg-indigo-600 text-white flex items-center justify-center text-xs font-black">
+                  ?
+                </span>
+                <h3 className="font-bold text-[#1e1b4b] text-sm">
+                  How to Play
+                </h3>
+              </div>
+
+              <div className="flex flex-col gap-3 text-xs text-gray-700">
+                <div className="flex items-start gap-2.5">
+                  <span className="w-5 h-5 bg-[#7c3aed] text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 rounded-full">
+                    1
+                  </span>
+                  <span className="font-medium leading-relaxed">
+                    Drag a pattern piece from the Available Patterns panel.
+                  </span>
+                </div>
+
+                <div className="flex items-start gap-2.5">
+                  <span className="w-5 h-5 bg-[#7c3aed] text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 rounded-full">
+                    2
+                  </span>
+                  <span className="font-medium leading-relaxed">
+                    Drop it onto the matching numbered stroke track on the letter.
+                  </span>
+                </div>
+
+                <div className="flex items-start gap-2.5">
+                  <span className="w-5 h-5 bg-[#7c3aed] text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 rounded-full">
+                    3
+                  </span>
+                  <span className="font-medium leading-relaxed">
+                    Listen to each pattern name and the completed alphabet sound!
+                  </span>
+                </div>
+              </div>
             </div>
 
-            <div className="flex flex-col gap-2.5 text-xs text-gray-700">
-              <div className="flex items-start gap-2">
-                <span className="w-5 h-5 bg-[#7c3aed] text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 rounded-full">
-                  1
-                </span>
-                <span className="font-medium leading-snug">
-                  Drag a pattern piece from the right panel.
-                </span>
-              </div>
-
-              <div className="flex items-start gap-2">
-                <span className="w-5 h-5 bg-[#7c3aed] text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 rounded-full">
-                  2
-                </span>
-                <span className="font-medium leading-snug">
-                  Drop it onto the matching stroke track on the letter.
-                </span>
-              </div>
-
-              <div className="flex items-start gap-2">
-                <span className="w-5 h-5 bg-[#7c3aed] text-white text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5 rounded-full">
-                  3
-                </span>
-                <span className="font-medium leading-snug">
-                  When placed correctly, it will snap and turn green!
-                </span>
-              </div>
-            </div>
-
-            <div className="mt-2 pt-2 border-t border-purple-100 text-[11px] text-gray-500 text-center font-medium">
+            <div className="mt-3 pt-2.5 border-t border-purple-200/70 text-[11px] text-gray-500 text-center font-semibold">
               Sri Sairam Kids Play School
             </div>
           </div>
-        </div>
+        </aside>
 
-        {/* MIDDLE COLUMN: Letter Workspace with Stroke Tracks (col-span-6) */}
-        <div className="col-span-6 flex flex-col items-center justify-center h-full min-h-0">
+        {/* CENTER COLUMN (or Top Panel on Mobile): Letter Workspace */}
+        <section className="lg:col-span-6 flex flex-col items-center justify-center min-h-[290px] sm:min-h-[340px] lg:h-full lg:min-h-0">
           {letterData && (
             <LetterWorkspace
               letterData={letterData}
@@ -366,10 +485,10 @@ export default function PracticeWorkspace() {
               activeHoveredStrokeId={activeHoveredStrokeId}
             />
           )}
-        </div>
+        </section>
 
-        {/* RIGHT COLUMN: Available Patterns aligned to this letter (col-span-3) */}
-        <div className="col-span-3 flex flex-col h-full min-h-0">
+        {/* RIGHT COLUMN (or Bottom Tray on Mobile right under Letter Workspace): Available Patterns */}
+        <section className="lg:col-span-3 flex flex-col lg:h-full lg:min-h-0">
           {letterData && (
             <PatternTray
               strokes={letterData.strokes}
@@ -377,53 +496,72 @@ export default function PracticeWorkspace() {
               onStartDrag={handleStartDrag}
             />
           )}
+        </section>
+
+        {/* Compact Mobile-only How To Play Strip */}
+        <div className="lg:hidden bg-[#f5f3ff] border border-purple-200/80 rounded-xl p-3 text-xs text-gray-700 flex items-center gap-3">
+          <img
+            src="/mascot.png"
+            alt="Mascot"
+            className="w-11 h-11 object-contain shrink-0"
+          />
+          <p className="font-medium leading-snug">
+            <span className="font-bold text-[#1e1b4b]">Tip:</span> Drag each pattern piece onto its matching numbered track on the letter above.
+          </p>
         </div>
       </main>
 
-      {/* BOTTOM ACTION BAR */}
-      <footer className="w-full bg-white/95 border-t border-gray-200 px-4 sm:px-6 py-2.5 shrink-0 shadow-xs">
-        <div className="flex items-center justify-center gap-6 sm:gap-8">
-          {/* Previous Button: rounded-2xl */}
+      {/* BOTTOM ACTION BAR - Clean, balanced, mobile-friendly */}
+      <footer className="w-full bg-white border-t border-gray-200 px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 shrink-0 shadow-xs sticky bottom-0 z-20">
+        <div className="max-w-3xl mx-auto w-full flex items-center justify-between sm:justify-center gap-2.5 sm:gap-4">
+          {/* Previous Button */}
           <button
+            type="button"
             onClick={goPrev}
             disabled={!hasPrev}
             className={`
-              rounded-md px-8 py-2.5 text-sm font-bold border transition-all flex items-center gap-2 shadow-xs
+              flex-1 sm:flex-none sm:min-w-[140px] h-10 sm:h-11 px-3 sm:px-6 rounded-lg text-xs sm:text-sm font-bold border transition-all inline-flex items-center justify-center gap-2
               ${hasPrev
-                ? 'bg-gray-100 text-[#1e1b4b] border-gray-300 hover:bg-gray-200 cursor-pointer'
-                : 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed opacity-50'
+                ? 'bg-white text-[#1e1b4b] border-gray-300 hover:bg-gray-50 hover:border-gray-400 cursor-pointer shadow-xs'
+                : 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed opacity-60'
               }
             `}
           >
-            <span>←</span>
+            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M19 12H5m6-6l-6 6 6 6" />
+            </svg>
             <span>Previous</span>
           </button>
 
-          {/* Reset Button: rounded-2xl */}
+          {/* Reset Button */}
           <button
+            type="button"
             onClick={handleReset}
-            className="rounded-md px-8 py-2.5 bg-white border-2 border-indigo-600 text-indigo-700 text-sm font-bold hover:bg-indigo-50 transition-all shadow-xs cursor-pointer flex items-center gap-2"
+            className="flex-1 sm:flex-none sm:min-w-[130px] h-10 sm:h-11 px-3 sm:px-6 rounded-lg bg-white border-2 border-indigo-600 text-indigo-700 text-xs sm:text-sm font-bold hover:bg-indigo-50 transition-all shadow-xs cursor-pointer inline-flex items-center justify-center gap-2"
           >
-            <svg className="w-4 h-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
+            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
               <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
             <span>Reset</span>
           </button>
 
-          {/* Next Button: rounded-2xl */}
+          {/* Next Button */}
           <button
+            type="button"
             onClick={goNext}
             disabled={!hasNext}
             className={`
-              rounded-md px-10 py-2.5 text-sm font-bold transition-all shadow-md flex items-center gap-2
+              flex-1 sm:flex-none sm:min-w-[140px] h-10 sm:h-11 px-3 sm:px-6 rounded-lg text-xs sm:text-sm font-bold transition-all shadow-sm inline-flex items-center justify-center gap-2
               ${hasNext
-                ? 'bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer shadow-indigo-500/20'
-                : 'bg-gray-300 text-gray-500 border border-gray-300 cursor-not-allowed opacity-50'
+                ? 'bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer'
+                : 'bg-gray-200 text-gray-400 border border-gray-300 cursor-not-allowed opacity-60'
               }
             `}
           >
             <span>Next</span>
-            <span>→</span>
+            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14m-6-6l6 6-6 6" />
+            </svg>
           </button>
         </div>
       </footer>

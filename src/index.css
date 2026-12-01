@@ -19,19 +19,17 @@
   --color-indigo-600: #4f46e5;
 }
 
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-}
-
-body {
-  font-family: 'Segoe UI', 'Comic Sans MS', 'Arial Rounded MT Bold', sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  overflow-x: hidden;
-  background: linear-gradient(135deg, #e0f2fe 0%, #f0f9ff 50%, #e0f2fe 100%);
-  min-height: 100vh;
+@layer base {
+  body {
+    font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+    background-color: #fbfbfe;
+    color: #1e1b4b;
+    min-height: 100vh;
+    -webkit-tap-highlight-color: transparent;
+  }
 }
 
 /* Prevent text selection during drag */
@@ -55,13 +53,13 @@ body {
 
 @keyframes bounce-in {
   0% { transform: scale(0); }
-  50% { transform: scale(1.2); }
+  50% { transform: scale(1.12); }
   100% { transform: scale(1); }
 }
 
 @keyframes star-pulse {
   0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.3); opacity: 0.8; }
+  50% { transform: scale(1.25); opacity: 0.85; }
 }
 
 .animate-confetti {
@@ -69,7 +67,7 @@ body {
 }
 
 .animate-bounce-in {
-  animation: bounce-in 0.5s ease-out forwards;
+  animation: bounce-in 0.45s ease-out forwards;
 }
 
 .animate-star-pulse {

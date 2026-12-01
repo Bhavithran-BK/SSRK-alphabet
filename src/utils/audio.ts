@@ -1,3 +1,5 @@
+import type { CaseType } from '../types';
+
 // Web Audio API sound synthesizer and Speech Synthesis for child-friendly feedback
 
 class SoundEffects {
@@ -193,8 +195,7 @@ class SoundEffects {
     }
   }
 
-  // Speak pattern name aloud when placed in the outline ("Crossing line", "Standing line", "Sleeping line", "Curve", "Dot")
-  public speakPattern(patternName: string) {
+  private speakText(text: string, rate = 0.88, pitch = 1.15, queue = false) {
     if (this.isMuted) return;
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
 
@@ -203,13 +204,13 @@ class SoundEffects {
       if (synth.paused) {
         synth.resume();
       }
-      synth.cancel();
+      if (!queue) {
+        synth.cancel();
+      }
 
-      // Normalize pattern text for clear child speech
-      const text = patternName.trim();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = 0.88;   // Natural, clear, articulate cadence for children
-      utterance.pitch = 1.15;  // Cheerful, friendly pitch
+      const utterance = new SpeechSynthesisUtterance(text.trim());
+      utterance.rate = rate;
+      utterance.pitch = pitch;
       utterance.lang = 'en-US';
 
       const voice = this.getPreferredVoice();
@@ -235,39 +236,26 @@ class SoundEffects {
     }
   }
 
+  // Speak pattern name aloud when placed in the outline ("Crossing line", "Standing line", "Sleeping line", "Curve", "Dot")
+  public speakPattern(patternName: string) {
+    this.speakText(patternName, 0.88, 1.15);
+  }
+
+  // Pronounce the completed letter with case prefix: "small A" for lowercase 'a', "capital A" for uppercase 'A'
+  public speakAlphabetWithCase(letter: string, caseType: CaseType, queue = false) {
+    const prefix = caseType === 'lowercase' ? 'small' : 'capital';
+    // Uppercase single letter ensures TTS reads the letter name ("ay") rather than the article "uh"
+    const spokenLetter = letter.trim().toUpperCase();
+    this.speakText(`${prefix} ${spokenLetter}`, 0.84, 1.12, queue);
+  }
+
   // Letter audio pronunciation using SpeechSynthesis API
-  public speakLetter(letter: string) {
-    if (this.isMuted) return;
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-
-    try {
-      const synth = window.speechSynthesis;
-      if (synth.paused) {
-        synth.resume();
-      }
-      synth.cancel();
-
-      const utterance = new SpeechSynthesisUtterance(letter);
-      utterance.rate = 0.85;
-      utterance.pitch = 1.15; // friendly tone for kids
-      utterance.lang = 'en-US';
-
-      const voice = this.getPreferredVoice();
-      if (voice) {
-        utterance.voice = voice;
-      }
-
-      this.currentUtterance = utterance;
-      utterance.onend = () => {
-        if (this.currentUtterance === utterance) {
-          this.currentUtterance = null;
-        }
-      };
-
-      synth.speak(utterance);
-    } catch {
-      // Speech failed
+  public speakLetter(letter: string, caseType?: CaseType) {
+    if (caseType) {
+      this.speakAlphabetWithCase(letter, caseType);
+      return;
     }
+    this.speakText(letter.trim().toUpperCase(), 0.85, 1.15);
   }
 }
 
