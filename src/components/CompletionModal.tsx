@@ -64,23 +64,29 @@ export default function CompletionModal({
         </p>
 
         {/* Large completed letter display with clear audio trigger */}
-        <button
-          type="button"
-          className="group relative w-28 h-28 mx-auto mb-5 bg-emerald-50 hover:bg-emerald-100/80 border-2 border-emerald-300 flex flex-col items-center justify-center cursor-pointer rounded-xl shadow-inner transition-colors"
-          onClick={() => sounds.speakAlphabetWithCase(letter, caseType)}
-          title={`Hear "${isLower ? 'small' : 'capital'} ${letter}"`}
-        >
-          <span className="text-5xl font-black text-emerald-600 select-none leading-none">
-            {letter}
-          </span>
-          <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+        <div className="flex flex-col items-center mb-5">
+          <button
+            type="button"
+            className="group w-40 h-40 sm:w-44 sm:h-44 bg-emerald-50 hover:bg-emerald-100/80 border-2 border-emerald-300 flex items-center justify-center cursor-pointer rounded-2xl shadow-inner transition-colors overflow-hidden"
+            onClick={() => sounds.speakAlphabetWithCase(letter, caseType)}
+            title={`Hear "${isLower ? 'small' : 'capital'} ${letter}"`}
+          >
+            <span className="text-8xl sm:text-9xl font-black text-emerald-600 select-none leading-[1.1] -translate-y-1">
+              {letter}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => sounds.speakAlphabetWithCase(letter, caseType)}
+            className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-bold text-emerald-700 transition-colors cursor-pointer"
+          >
             <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
               <path strokeLinecap="round" strokeLinejoin="round" d="M11 5L6 9H2v6h4l5 4V5z" />
               <path strokeLinecap="round" strokeLinejoin="round" d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14" />
             </svg>
             <span>Listen</span>
-          </span>
-        </button>
+          </button>
+        </div>
 
         {/* Action Buttons */}
         <div className="flex flex-col gap-2.5">

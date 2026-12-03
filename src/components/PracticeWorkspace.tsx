@@ -65,6 +65,7 @@ function PracticeWorkspaceContent({ ct, currentLetter }: PracticeWorkspaceConten
       window.clearTimeout(alphabetTimerRef.current);
       alphabetTimerRef.current = null;
     }
+    sounds.stopCelebration();
   }, []);
 
   useEffect(() => {
@@ -100,15 +101,13 @@ function PracticeWorkspaceContent({ ct, currentLetter }: PracticeWorkspaceConten
       clearPendingTimers();
 
       completionTimerRef.current = window.setTimeout(() => {
-        sounds.playCelebration();
         markLetterCompleted(completedCase, completedChar);
         setShowCompletion(true);
-
-        // Speak "small A" or "capital A" clearly right after the fanfare notes
-        alphabetTimerRef.current = window.setTimeout(() => {
+        sounds.playCelebration(() => {
+          // Speak "small A" or "capital A" clearly right after the "YAY!" sound effect
           sounds.speakAlphabetWithCase(completedChar, completedCase);
-        }, 450);
-      }, 1000);
+        });
+      }, 950);
     }
   }, [letterData, completedStrokes, ct, currentLetter, clearPendingTimers]);
 
@@ -135,8 +134,8 @@ function PracticeWorkspaceContent({ ct, currentLetter }: PracticeWorkspaceConten
 
   // Convert screen coordinates to SVG coordinates
   const getSvgCoordinates = (clientX: number, clientY: number): { x: number; y: number } | null => {
-    const svg = document.getElementById('letter-workspace-svg') as SVGSVGElement | null;
-    if (!svg) return null;
+    const svg = document.getElementById('letter-workspace-svg');
+    if (!(svg instanceof SVGSVGElement)) return null;
     const pt = svg.createSVGPoint();
     pt.x = clientX;
     pt.y = clientY;
@@ -146,8 +145,14 @@ function PracticeWorkspaceContent({ ct, currentLetter }: PracticeWorkspaceConten
     return { x: svgPoint.x, y: svgPoint.y };
   };
 
-  // Start dragging
+  const activeStroke = useMemo(() => {
+    if (!letterData) return null;
+    return letterData.strokes.find(s => !completedStrokes.has(s.id)) ?? null;
+  }, [letterData, completedStrokes]);
+
+  // Start dragging (strictly sequential: only the currently enabled stroke can be dragged)
   const handleStartDrag = useCallback((stroke: Stroke, e: ReactPointerEvent) => {
+    if (!activeStroke || stroke.id !== activeStroke.id) return;
     draggingStrokeRef.current = stroke;
     sounds.playPickup();
 
@@ -158,7 +163,7 @@ function PracticeWorkspaceContent({ ct, currentLetter }: PracticeWorkspaceConten
       dragElementRef.current.style.display = 'block';
       dragElementRef.current.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
     }
-  }, []);
+  }, [activeStroke]);
 
   // Global Pointer Listeners for buttery smooth dragging across mouse and touch
   useEffect(() => {
@@ -172,8 +177,8 @@ function PracticeWorkspaceContent({ ct, currentLetter }: PracticeWorkspaceConten
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      const activeStroke = draggingStrokeRef.current;
-      if (!activeStroke || !dragElementRef.current) return;
+      const draggingStroke = draggingStrokeRef.current;
+      if (!draggingStroke || !dragElementRef.current) return;
 
       dragElementRef.current.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
 
@@ -187,15 +192,8 @@ function PracticeWorkspaceContent({ ct, currentLetter }: PracticeWorkspaceConten
         return;
       }
 
-      let matchedId: string | null = null;
-      for (const s of letterData.strokes) {
-        if (completedStrokes.has(s.id)) continue;
-        const dist = Math.hypot(svgCoords.x - s.targetX, svgCoords.y - s.targetY);
-        if (dist <= 65) {
-          matchedId = s.id;
-          break;
-        }
-      }
+      const dist = Math.hypot(svgCoords.x - draggingStroke.targetX, svgCoords.y - draggingStroke.targetY);
+      const matchedId = dist <= 65 ? draggingStroke.id : null;
 
       if (hoveredIdRef.current !== matchedId) {
         hoveredIdRef.current = matchedId;
@@ -204,8 +202,8 @@ function PracticeWorkspaceContent({ ct, currentLetter }: PracticeWorkspaceConten
     };
 
     const onPointerUp = (e: PointerEvent) => {
-      const activeStroke = draggingStrokeRef.current;
-      if (!activeStroke) return;
+      const draggingStroke = draggingStrokeRef.current;
+      if (!draggingStroke) return;
 
       hideDragPreview();
 
@@ -216,28 +214,10 @@ function PracticeWorkspaceContent({ ct, currentLetter }: PracticeWorkspaceConten
         return;
       }
 
-      const distToOwnTarget = Math.hypot(svgCoords.x - activeStroke.targetX, svgCoords.y - activeStroke.targetY);
-      if (distToOwnTarget <= 65 && !completedStrokes.has(activeStroke.id)) {
+      const distToOwnTarget = Math.hypot(svgCoords.x - draggingStroke.targetX, svgCoords.y - draggingStroke.targetY);
+      if (distToOwnTarget <= 65 && !completedStrokes.has(draggingStroke.id)) {
         sounds.playSnap();
-        handleStrokeComplete(activeStroke.id, activeStroke.patternName);
-        return;
-      }
-
-      let foundSnap: Stroke | null = null;
-      for (const s of letterData.strokes) {
-        if (completedStrokes.has(s.id)) continue;
-        const d = Math.hypot(svgCoords.x - s.targetX, svgCoords.y - s.targetY);
-        if (d <= 65) {
-          if (s.patternName === activeStroke.patternName || s.id === activeStroke.id) {
-            foundSnap = s;
-            break;
-          }
-        }
-      }
-
-      if (foundSnap) {
-        sounds.playSnap();
-        handleStrokeComplete(foundSnap.id, foundSnap.patternName);
+        handleStrokeComplete(draggingStroke.id, draggingStroke.patternName);
       } else {
         sounds.playGentleError();
       }
@@ -482,6 +462,7 @@ function PracticeWorkspaceContent({ ct, currentLetter }: PracticeWorkspaceConten
             <LetterWorkspace
               letterData={letterData}
               completedStrokes={completedStrokes}
+              activeStrokeId={activeStroke?.id ?? null}
               activeHoveredStrokeId={activeHoveredStrokeId}
             />
           )}
@@ -493,6 +474,7 @@ function PracticeWorkspaceContent({ ct, currentLetter }: PracticeWorkspaceConten
             <PatternTray
               strokes={letterData.strokes}
               completedStrokes={completedStrokes}
+              activeStrokeId={activeStroke?.id ?? null}
               onStartDrag={handleStartDrag}
             />
           )}

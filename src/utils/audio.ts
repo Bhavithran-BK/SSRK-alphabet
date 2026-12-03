@@ -7,19 +7,28 @@ class SoundEffects {
   private isMuted: boolean = false;
   private voices: SpeechSynthesisVoice[] = [];
   private currentUtterance: SpeechSynthesisUtterance | null = null;
+  private celebrationAudio: HTMLAudioElement | null = null;
 
   constructor() {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      const loadVoices = () => {
-        try {
-          this.voices = window.speechSynthesis.getVoices();
-        } catch {
-          // ignore
+    if (typeof window !== 'undefined') {
+      if ('speechSynthesis' in window) {
+        const loadVoices = () => {
+          try {
+            this.voices = window.speechSynthesis.getVoices();
+          } catch {
+            // ignore
+          }
+        };
+        loadVoices();
+        if (window.speechSynthesis.onvoiceschanged !== undefined) {
+          window.speechSynthesis.onvoiceschanged = loadVoices;
         }
-      };
-      loadVoices();
-      if (window.speechSynthesis.onvoiceschanged !== undefined) {
-        window.speechSynthesis.onvoiceschanged = loadVoices;
+      }
+      if (typeof Audio !== 'undefined') {
+        const audio = new Audio('/celebration.mp4');
+        audio.preload = 'auto';
+        audio.volume = 0.85;
+        this.celebrationAudio = audio;
       }
     }
   }
@@ -38,8 +47,22 @@ class SoundEffects {
 
   public setMuted(muted: boolean) {
     this.isMuted = muted;
-    if (muted && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+    if (muted) {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      this.stopCelebration();
+    }
+  }
+
+  public stopCelebration() {
+    if (this.celebrationAudio) {
+      try {
+        this.celebrationAudio.pause();
+        this.celebrationAudio.currentTime = 0;
+      } catch {
+        // ignore
+      }
     }
   }
 
@@ -129,15 +152,54 @@ class SoundEffects {
     }
   }
 
-  // Celebratory fanfare when the whole letter is finished
-  public playCelebration() {
+  // Celebratory sound ("YAY Kids") when the whole letter is finished
+  public playCelebration(onEnded?: () => void) {
     if (this.isMuted) return;
+
+    if (this.celebrationAudio) {
+      try {
+        const audio = this.celebrationAudio;
+        audio.pause();
+        audio.currentTime = 0;
+
+        let finished = false;
+        const finishOnce = () => {
+          if (finished) return;
+          finished = true;
+          audio.removeEventListener('ended', finishOnce);
+          window.clearTimeout(safetyTimer);
+          onEnded?.();
+        };
+
+        const safetyTimer = window.setTimeout(finishOnce, 3000);
+        audio.addEventListener('ended', finishOnce, { once: true });
+
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => {
+            window.clearTimeout(safetyTimer);
+            audio.removeEventListener('ended', finishOnce);
+            this.playFallbackCelebration(onEnded);
+          });
+        }
+        return;
+      } catch {
+        // Fall through to synthesized arpeggio
+      }
+    }
+
+    this.playFallbackCelebration(onEnded);
+  }
+
+  private playFallbackCelebration(onEnded?: () => void) {
     try {
       this.initContext();
-      if (!this.ctx) return;
+      if (!this.ctx) {
+        onEnded?.();
+        return;
+      }
 
       const now = this.ctx.currentTime;
-      // C5, E5, G5, C6 triumphant chord arpeggio
       const notes = [
         { f: 523.25, t: 0.0, d: 0.2 },
         { f: 659.25, t: 0.12, d: 0.2 },
@@ -163,8 +225,12 @@ class SoundEffects {
         osc.start(now + t);
         osc.stop(now + t + d + 0.05);
       });
+
+      if (onEnded) {
+        window.setTimeout(onEnded, 950);
+      }
     } catch {
-      // Audio not permitted
+      onEnded?.();
     }
   }
 

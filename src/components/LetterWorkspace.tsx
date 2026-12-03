@@ -1,10 +1,11 @@
 import { useRef } from 'react';
-import type { LetterData } from '../types';
+import type { LetterData, Stroke } from '../types';
 import { sounds } from '../utils/audio';
 
 interface LetterWorkspaceProps {
   letterData: LetterData;
   completedStrokes: Set<string>;
+  activeStrokeId: string | null;
   activeHoveredStrokeId?: string | null;
 }
 
@@ -19,6 +20,7 @@ const stepColors: Record<number, { bg: string; text: string }> = {
 export default function LetterWorkspace({
   letterData,
   completedStrokes,
+  activeStrokeId,
   activeHoveredStrokeId,
 }: LetterWorkspaceProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -26,6 +28,24 @@ export default function LetterWorkspace({
   const isAllComplete = letterData.strokes.every(s => completedStrokes.has(s.id));
   const isLower = letterData.caseType === 'lowercase';
   const displayChar = isLower ? letterData.character.toLowerCase() : letterData.character.toUpperCase();
+
+  // Order strokes in SVG layers so the active stroke & its badge are NEVER hidden behind other tracks:
+  // 1. Future uncompleted strokes (no badge)
+  // 2. Completed strokes (solid green)
+  // 3. Currently active stroke (highlighted track + revealed numbered badge on top)
+  const orderedStrokes: { stroke: Stroke; idx: number; layer: 'future' | 'completed' | 'active' }[] = [];
+  letterData.strokes.forEach((stroke, idx) => {
+    if (completedStrokes.has(stroke.id)) {
+      orderedStrokes.push({ stroke, idx, layer: 'completed' });
+    } else if (stroke.id === activeStrokeId) {
+      orderedStrokes.push({ stroke, idx, layer: 'active' });
+    } else {
+      orderedStrokes.push({ stroke, idx, layer: 'future' });
+    }
+  });
+
+  const layerPriority = { future: 0, completed: 1, active: 2 };
+  orderedStrokes.sort((a, b) => layerPriority[a.layer] - layerPriority[b.layer]);
 
   return (
     <div className="bg-white border border-gray-200 shadow-xs flex flex-col items-center justify-between h-full w-full p-3 sm:p-5 relative rounded-xl select-none">
@@ -66,9 +86,9 @@ export default function LetterWorkspace({
           id="letter-workspace-svg"
           style={{ touchAction: 'none' }}
         >
-          {/* RENDER EACH STROKE AS A HOLLOW TRACK / LINE SHAPE */}
-          {letterData.strokes.map((stroke, idx) => {
-            const isCompleted = completedStrokes.has(stroke.id);
+          {orderedStrokes.map(({ stroke, idx, layer }) => {
+            const isCompleted = layer === 'completed';
+            const isActive = layer === 'active';
             const isHovered = activeHoveredStrokeId === stroke.id;
             const strokeNum = stroke.strokeNumber || (idx + 1);
             const stepStyle = stepColors[strokeNum] || stepColors[1];
@@ -82,8 +102,8 @@ export default function LetterWorkspace({
                   <path
                     d={stroke.targetPath}
                     fill="none"
-                    stroke={isHovered ? '#6366f1' : '#475569'}
-                    strokeWidth={isHovered ? '24' : '22'}
+                    stroke={isHovered ? '#16a34a' : isActive ? '#22c55e' : '#cbd5e1'}
+                    strokeWidth={isHovered ? '24' : isActive ? '23' : '22'}
                     strokeLinecap="round"
                     strokeLinejoin="round"
                     className="transition-colors duration-150"
@@ -95,7 +115,7 @@ export default function LetterWorkspace({
                   <path
                     d={stroke.targetPath}
                     fill="none"
-                    stroke={isHovered ? '#e0e7ff' : '#f8fafc'}
+                    stroke={isHovered ? '#dcfce7' : isActive ? '#f0fdf4' : '#f8fafc'}
                     strokeWidth="18"
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -108,7 +128,7 @@ export default function LetterWorkspace({
                   <path
                     d={stroke.targetPath}
                     fill="none"
-                    stroke={isHovered ? '#6366f1' : '#94a3b8'}
+                    stroke={isHovered ? '#16a34a' : isActive ? '#4ade80' : '#cbd5e1'}
                     strokeWidth="2.5"
                     strokeDasharray="6 6"
                     strokeLinecap="round"
@@ -122,8 +142,8 @@ export default function LetterWorkspace({
                     cx={startPt[0]}
                     cy={startPt[1]}
                     r="12"
-                    fill={isHovered ? '#e0e7ff' : '#f8fafc'}
-                    stroke={isHovered ? '#6366f1' : '#475569'}
+                    fill={isHovered ? '#dcfce7' : isActive ? '#f0fdf4' : '#f8fafc'}
+                    stroke={isHovered ? '#16a34a' : isActive ? '#22c55e' : '#cbd5e1'}
                     strokeWidth="2.5"
                     strokeDasharray="4 4"
                   />
@@ -141,23 +161,23 @@ export default function LetterWorkspace({
                   />
                 )}
 
-                {/* 6. NUMBERED BADGE (1, 2, 3...) at the stroke start point */}
-                {!isCompleted && (
+                {/* 6. NUMBERED BADGE: Revealed ONLY for the currently active stroke so numbers never overlap */}
+                {isActive && (
                   <g className="pointer-events-none">
                     <circle
                       cx={startPt[0]}
                       cy={startPt[1]}
-                      r="10"
+                      r="10.5"
                       fill={stepStyle.bg}
                       stroke="#ffffff"
-                      strokeWidth="2"
+                      strokeWidth="2.2"
                     />
                     <text
                       x={startPt[0]}
                       y={startPt[1] + 3.5}
                       textAnchor="middle"
                       fill="#ffffff"
-                      fontSize="9.5"
+                      fontSize="10"
                       fontWeight="900"
                     >
                       {strokeNum}
@@ -185,7 +205,7 @@ export default function LetterWorkspace({
         {isAllComplete ? (
           <span className="text-emerald-600 font-bold">Awesome work! Ready for the next letter.</span>
         ) : (
-          <span>Drag each pattern piece onto its matching stroke track</span>
+          <span>Place the highlighted green pattern onto the numbered track in order</span>
         )}
       </div>
     </div>

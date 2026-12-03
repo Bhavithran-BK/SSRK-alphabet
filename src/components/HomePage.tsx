@@ -103,8 +103,12 @@ export default function HomePage() {
             whileTap={{ scale: 0.995 }}
           >
             <div className="flex flex-col items-center">
-              <div className="w-24 h-24 sm:w-28 sm:h-28 mb-4 bg-indigo-50 rounded-xl flex items-center justify-center text-5xl sm:text-6xl font-black text-indigo-600 group-hover:scale-105 transition-transform border border-indigo-100">
-                A
+              <div className="w-24 h-24 sm:w-28 sm:h-28 mb-4 flex items-center justify-center">
+                <img
+                  src="/mascot-capital.jpg"
+                  alt="Capital Letters"
+                  className="w-full h-full object-contain group-hover:scale-105 transition-transform"
+                />
               </div>
               <h2 className="text-xl sm:text-2xl font-black text-[#1e1b4b] mb-1.5">
                 Capital Letters Practice
